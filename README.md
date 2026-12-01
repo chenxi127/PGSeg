@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#datasets">Datasets</a> &nbsp;·&nbsp;
   <a href="#evaluation">Evaluation</a> &nbsp;·&nbsp;
   <a href="#training">Training</a> &nbsp;·&nbsp;
   <a href="#results">Results</a>
@@ -69,10 +70,14 @@ pgseg infer --image photo.jpg --adapter weights/coco-10k/mask.safetensors \
 The output is a native-size integer PNG. The accompanying JSON lists class
 names in ID order and gives the ID for unassigned pixels.
 
+## Datasets
+
+See the [dataset setup guide](docs/DATASETS.md) for official downloads and the directory layout used for training and evaluation.
+
 ## Evaluation
 
 The scripts build a validation manifest and save predictions and metrics in a
-new output directory. Set up the images and labels first. [Dataset setup](docs/DATASETS.md)
+new output directory.
 
 | Evaluation | Script |
 | --- | --- |
