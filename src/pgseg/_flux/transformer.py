@@ -62,10 +62,7 @@ def parse_datamaker_branch_attention(
     model_config = model_config or {}
     branch_config = model_config.get("branch_attention")
     if not isinstance(branch_config, dict):
-        raise ValueError(
-            "model.branch_attention must be a mapping, e.g. "
-            "{mode: 'causal'}."
-        )
+        raise ValueError("model.branch_attention must be a mapping.")
     mode = str(branch_config.get("mode", "causal")).strip().lower()
     return mode, branch_config
 
@@ -81,10 +78,7 @@ def build_datamaker_group_mask(
         return torch.tensor([[True, True, False], [True, True, False],
                              [True, True, True]], dtype=torch.bool, device=device)
     if branch_attention not in {"causal", "causal_image_mask", "causal_image_see_mask"}:
-        raise ValueError(
-            "datamaker mask currently supports branch_attention='causal', "
-            "'causal_image_mask', or 'full'."
-        )
+        raise ValueError("Invalid branch attention mode.")
     group_mask = torch.tensor(
         [
             [True, True, False],
@@ -104,7 +98,7 @@ def configure_datamaker_token_visibility(token_mask_info, model_config):
     if branch_attention not in {"logical_full_visible", "logical_condition_prefix"}:
         return token_mask_info
     if not token_mask_info.get("enabled", False):
-        raise ValueError("Logical attention ablations require merged text and token span metadata.")
+        raise ValueError("Merged text and token span metadata are required.")
     result = dict(token_mask_info)
     result["mode"] = "all_valid_text"
     result["branch_attention"] = branch_attention
