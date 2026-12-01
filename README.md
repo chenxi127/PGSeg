@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://huggingface.co/black-forest-labs/FLUX.1-dev"><img alt="FLUX.1-dev base model on Hugging Face" src="assets/badge-flux.png" height="22"></a>
+  <a href="https://huggingface.co/chenxixx/PGSeg"><img alt="PGSeg model on Hugging Face" src="assets/badge-flux.png" height="22"></a>
   <a href="https://drive.google.com/file/d/1d8104qiS_1DlppPFnZIHmQWQ201Ctr4u/view"><img alt="PGSeg weights on Google Drive" src="assets/badge-google-drive.png" height="22"></a>
   <a href="https://pan.baidu.com/s/1d5XytexspdG3mnrJ1AFiMg?pwd=3vdp"><img alt="PGSeg weights on Baidu Netdisk" src="assets/badge-baidu-netdisk.png" height="22"></a>
 </p>
@@ -45,6 +45,7 @@ Download `PGSeg-weights-v0.1.0.zip` and extract it into `weights/`. The archive
 includes both PGSeg adapters, the City-19 classifier, and their license and
 attribution notices.
 
+- Model page and weights. [Hugging Face](https://huggingface.co/chenxixx/PGSeg)
 - International mirror. [Google Drive](https://drive.google.com/file/d/1d8104qiS_1DlppPFnZIHmQWQ201Ctr4u/view)
 - China mirror, extraction code `3vdp`. [Baidu Netdisk](https://pan.baidu.com/s/1d5XytexspdG3mnrJ1AFiMg?pwd=3vdp)
 
@@ -128,22 +129,14 @@ The paper reports mIoU (%) on the official validation splits.
 
 One COCO-Stuff-trained PGSeg adapter is used across all five target vocabularies.
 
-| Target vocabulary | DiGSeg-L | PGSeg |
-| --- | ---: | ---: |
-| A-150 | 43.20 | **46.69** |
-| A-847 | 19.90 | **22.13** |
-| PC-59 | **68.40** | 66.45 |
-| PC-459 | 29.20 | **35.43** |
-| City-19 | 38.50 | **42.47** |
-| **Mean** | 39.84 | **42.63** |
-
-### Inference efficiency
-
-On COCO-Stuff at 512×512, PGSeg averages **5.43 s per image** on one A40.
-It is **11.82× faster** than 28-step sampling with the same weights, **1.26×**
-faster than DiGSeg, and **8.16×** faster than SenseNova-Vision. The paper's
-latency measurements exclude class recognition, model loading, warmup, disk
-I/O, and scoring.
+| Target vocabulary | PGSeg mIoU |
+| --- | ---: |
+| A-150 | 46.69 |
+| A-847 | 22.13 |
+| PC-59 | 66.45 |
+| PC-459 | 35.43 |
+| City-19 | 42.47 |
+| **Mean** | **42.63** |
 
 ## License
 
