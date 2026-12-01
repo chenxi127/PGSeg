@@ -74,7 +74,6 @@ def build_datamaker_group_mask(
     device: torch.device,
     model_config: Optional[Dict[str, Any]] = None,
 ) -> torch.Tensor:
-    """Physical [text, image, mask] mask for logical causal order image -> text -> mask."""
     branch_attention, branch_options = parse_datamaker_branch_attention(model_config)
     if branch_attention in {"full", "open", "all", "all_open", "logical_full_visible"}:
         return torch.ones((3, 3), dtype=torch.bool, device=device)
@@ -86,10 +85,6 @@ def build_datamaker_group_mask(
             "datamaker mask currently supports branch_attention='causal', "
             "'causal_image_mask', or 'full'."
         )
-    # transformer_forward_multi_output physically concatenates branches as
-    # [text, image, mask].  The desired logical causal order is image -> text
-    # -> mask, so rows are query branches and columns are visible key branches:
-    # text can see image + text, image can only see image, mask can see all.
     group_mask = torch.tensor(
         [
             [True, True, False],
@@ -105,7 +100,6 @@ def build_datamaker_group_mask(
 
 
 def configure_datamaker_token_visibility(token_mask_info, model_config):
-    """Keep merged T5/CLIP conditioning; only select DiT token visibility."""
     branch_attention, _ = parse_datamaker_branch_attention(model_config or {})
     if branch_attention not in {"logical_full_visible", "logical_condition_prefix"}:
         return token_mask_info
@@ -613,8 +607,6 @@ def attn_forward(
             dtype=projected_hidden.dtype,
         )
 
-        # Use the image query adapter for projected mask K/V so this path lives
-        # in the image branch space rather than the raw palette-mask branch.
         projection_adapter = adapters[query_idx] if query_idx < len(adapters) else None
         with specify_lora((attn.to_k, attn.to_v), projection_adapter):
             projected_key = attn.to_k(projected_hidden)
@@ -1085,9 +1077,7 @@ def attn_forward(
             values_.extend(cache_storage[attn.cache_idx][1])
         key_cat = torch.cat(keys_, dim=2)
         value_cat = torch.cat(values_, dim=2)
-        # The cache belongs to one transformer invocation. Token spans are
-        # immutable within that invocation; actual visible keys distinguish
-        # layerwise attention modes. Never retain hidden states or Q/K/V here.
+        # Cache only masks for the current transformer invocation.
         mask_cache = kwargs.get("_token_attn_mask_cache")
         mask_key = (
             i, tuple(key_indices), tuple(k.shape[2] for k in keys_),
@@ -1249,8 +1239,7 @@ def single_block_forward(
 UNCHECKPOINT_LAST_BLOCKS = max(0, int(os.environ.get("OMINI_UNCHECKPOINT_LAST_BLOCKS", "4")))
 
 
-# Only compile the existing no-grad block route. The first eager block warms
-# this forward's immutable token masks; special observers/modes keep eager.
+# The first eager block initializes the token-mask cache for this forward pass.
 COMPILE_BLOCKS = os.environ.get("OMINI_COMPILE_BLOCKS", "0") == "1"
 _COMPILED_BLOCKS = {}
 _COMPILED_BLOCK_CALLS = 0
