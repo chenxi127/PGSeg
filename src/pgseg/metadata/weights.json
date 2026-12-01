@@ -1,0 +1,12 @@
+{
+  "digseg_repo": "Hxh-zju/DiGSeg",
+  "revision": "a8ef7749c485a9e38cd1f2875a6ecf31310d3bcd",
+  "classifiers": {
+    "01.pt": "1e56a78069ca6d5464b28da5c081ada3647717fead846734e0f77074a0a49664",
+    "02.pt": "f012d29cb18cf012281eb2ae3dbbeac295381474b743e0952c6e91c0b74ebff5",
+    "A847_0.pt": "d92a3aef606e01400f452cad07357c68fcc41fa01c2d386d192d54190fbeb1f5",
+    "PC459_0.pt": "d12060fcea20428dea24b1dae665475ce225df7bec7bf99b38b91785ce1733dc",
+    "PC59_0.pt": "cd2b3b5f1da8762a0ac291d698f2ab9017996f52b197770213197fc5271c16a6",
+    "city19-classifier/city19.pt": "0338bdc1447853fb902cd00c9f53d2f71d9c1875faa1531754a9f309ca642745"
+  }
+}
