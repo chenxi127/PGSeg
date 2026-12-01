@@ -1,0 +1,5 @@
+{
+  "dataset": "coco81",
+  "adapter": "coco-10k/mask.safetensors",
+  "threshold": 0.5
+}

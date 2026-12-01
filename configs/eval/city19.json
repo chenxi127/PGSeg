@@ -1,0 +1,5 @@
+{
+  "dataset": "city19",
+  "adapter": "coco-10k/mask.safetensors",
+  "threshold": 0.1
+}

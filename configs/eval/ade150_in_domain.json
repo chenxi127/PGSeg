@@ -1,0 +1,5 @@
+{
+  "dataset": "ade150",
+  "adapter": "ade-10k/mask.safetensors",
+  "threshold": 0.5
+}

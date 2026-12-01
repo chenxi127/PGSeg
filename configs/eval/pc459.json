@@ -1,0 +1,5 @@
+{
+  "dataset": "pc459",
+  "adapter": "coco-10k/mask.safetensors",
+  "threshold": 0.5
+}
