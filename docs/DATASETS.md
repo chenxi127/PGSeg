@@ -49,9 +49,9 @@ PNG labels. PGSeg maps the raw label IDs to the vocabulary for each evaluation.
 
 | Download | Where to put the files |
 | --- | --- |
-| `val2017.zip` and, for COCO-Stuff training, `train2017.zip`. [Official COCO downloads](https://cocodataset.org/#download) | Extract the JPEG folders directly under `data/coco/`. |
-| `annotations_trainval2017.zip`. [Official COCO downloads](https://cocodataset.org/#download) | Keep the required `captions_val2017.json` and, for training, `captions_train2017.json` in `data/coco/annotations/`. |
-| `stuffthingmaps_trainval2017.zip`. [Official COCO-Stuff downloads](https://github.com/nightrome/cocostuff#downloads) | Place the raw `train2017/` and `val2017/` label folders in `data/coco/stuffthingmaps/`. |
+| `val2017.zip` and, for COCO-Stuff training, `train2017.zip`. [COCO downloads](https://cocodataset.org/#download) | Extract the JPEG folders directly under `data/coco/`. |
+| `annotations_trainval2017.zip`. [COCO downloads](https://cocodataset.org/#download) | Keep the required `captions_val2017.json` and, for training, `captions_train2017.json` in `data/coco/annotations/`. |
+| `stuffthingmaps_trainval2017.zip`. [COCO-Stuff downloads](https://github.com/nightrome/cocostuff#downloads) | Place the raw `train2017/` and `val2017/` label folders in `data/coco/stuffthingmaps/`. |
 
 ## ADE20K 150
 
@@ -65,7 +65,7 @@ keep the corresponding `images/training/` and `annotations/training/` folders.
 
 Register with MIT CSAIL and download the `ADE20K_2021_17_01` release. Extract it
 into `data/ade/`, keeping the release directory and its `index_ade20k.pkl`.
-[Official ADE20K download instructions](https://github.com/CSAILVision/ADE20K#download)
+[ADE20K download instructions](https://github.com/CSAILVision/ADE20K#download)
 
 From the ODISE repository, point `DETECTRON2_DATASETS` to the absolute path of
 your `data/` directory and run `python datasets/prepare_ade20k_full_sem_seg.py`.
@@ -80,8 +80,8 @@ Use the PASCAL VOC 2010 JPEG images and the PASCAL Context annotations.
 
 | Download | Where to put the files before conversion |
 | --- | --- |
-| VOC 2010 training and validation archive. [Official PASCAL VOC 2010 download](https://www.robots.ox.ac.uk/~vgg/projects/pascal/VOC/voc2010/index.html#devkit) | Extract into `data/` to get `data/VOCdevkit/VOC2010/JPEGImages/`. |
-| `trainval.tar.gz` for PC-459. [Official PASCAL Context downloads](https://cs.stanford.edu/~roozbeh/pascal-context/) | Extract the `.mat` labels into `data/VOCdevkit/VOC2010/trainval/`. |
+| VOC 2010 training and validation archive. [PASCAL VOC 2010 download](https://www.robots.ox.ac.uk/~vgg/projects/pascal/VOC/voc2010/index.html#devkit) | Extract into `data/` to get `data/VOCdevkit/VOC2010/JPEGImages/`. |
+| `trainval.tar.gz` for PC-459. [PASCAL Context downloads](https://cs.stanford.edu/~roozbeh/pascal-context/) | Extract the `.mat` labels into `data/VOCdevkit/VOC2010/trainval/`. |
 | `trainval_merged.json` for the split and PC-59 labels. [ODISE download instructions](https://github.com/NVlabs/ODISE/blob/main/datasets/README.md#pascal-context-pc-59) | Save it as `data/VOCdevkit/VOC2010/trainval_merged.json`. |
 
 From the ODISE repository, set `DETECTRON2_DATASETS` to the absolute path of
@@ -101,7 +101,7 @@ Sign in to download `leftImg8bit_trainvaltest.zip` and
 `leftImg8bit/val/<city>/` and `gtFine/val/<city>/`. PGSeg uses 500 validation
 images and maps the original
 `*_gtFine_labelIds.png` files to the 19 evaluation classes.
-[Official Cityscapes downloads](https://www.cityscapes-dataset.com/downloads/)
+[Cityscapes downloads](https://www.cityscapes-dataset.com/downloads/)
 
 ## Check the dataset
 
