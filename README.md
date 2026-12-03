@@ -72,7 +72,7 @@ names in ID order and gives the ID for unassigned pixels.
 
 ## Datasets
 
-See the [dataset setup guide](docs/DATASETS.md) for official downloads and the directory layout used for training and evaluation.
+See the [dataset setup guide](docs/DATASETS.md) for downloads and the directory layout used for training and evaluation.
 
 ## Evaluation
 
@@ -120,7 +120,7 @@ checkpoint intervals.
 
 ## Results
 
-The paper reports mIoU (%) on the official validation splits.
+The paper reports mIoU (%) on the validation splits.
 
 ### Semantic segmentation
 
