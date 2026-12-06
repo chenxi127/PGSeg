@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from .specs import DATASETS, load_config, prompt_names
+from .weights import WeightDownloadError
 
 
 def add_model_flags(parser):
@@ -24,13 +25,14 @@ def parser_for_commands():
     prepare.add_argument("--split", choices=("train", "val"), default="val")
     prepare.add_argument("--output", type=Path, required=True)
 
-    weights = sub.add_parser("weights", help="Download or verify the classifiers for a benchmark")
-    weights.add_argument("--dataset", choices=DATASETS, required=True)
+    weights = sub.add_parser("weights", help="Download and verify PGSeg weights or benchmark classifiers")
+    weights.add_argument("--dataset", choices=DATASETS, help="Fetch the classifiers for this benchmark")
     weights.add_argument("--weights-dir", type=Path)
 
     infer = sub.add_parser("infer", help="Segment an image using a supplied class list")
     infer.add_argument("--image", type=Path, required=True)
-    infer.add_argument("--adapter", type=Path, required=True)
+    infer.add_argument("--adapter", type=Path, help="Local adapter file (default: the released COCO-Stuff adapter)")
+    infer.add_argument("--weights-dir", type=Path, default=Path("weights"))
     infer.add_argument("--classes", nargs="+", required=True)
     infer.add_argument("--caption", default="")
     infer.add_argument("--output", type=Path, required=True)
@@ -56,6 +58,16 @@ def parser_for_commands():
     return parser
 
 
+def resolve_adapter(adapter, weights_dir, default):
+    if adapter is None:
+        adapter = weights_dir / default
+        if not adapter.is_file():
+            raise WeightDownloadError(f"Adapter weights missing: {adapter}. See Weights in the README.")
+    elif not adapter.is_file():
+        raise FileNotFoundError(adapter)
+    return adapter
+
+
 def run_prediction(args):
     from PIL import Image
 
@@ -65,8 +77,9 @@ def run_prediction(args):
     classes = args.classes
     if any(not name.strip() for name in classes) or len(set(classes)) != len(classes) or len(classes) >= 65535:
         raise ValueError("Supply distinct nonempty class names")
-    segmenter = PGSeg(args.adapter, args.base_model, args.device, args.batch_size)
     with Image.open(args.image) as image:
+        adapter = resolve_adapter(args.adapter, args.weights_dir, "coco-10k/mask.safetensors")
+        segmenter = PGSeg(adapter, args.base_model, args.device, args.batch_size)
         labels = segmenter.predict(image, classes, list(range(len(classes))), args.caption, args.seed)
     save_labels(args.output, labels)
     args.output.with_suffix(".json").write_text(
@@ -87,13 +100,11 @@ def evaluate(args):
     dataset = config["dataset"]
     rows = read_manifest(args.manifest, dataset, "val")
     names = prompt_names(dataset)
-    adapter = args.adapter or args.weights_dir / config["adapter"]
-    if not adapter.is_file():
-        raise FileNotFoundError(adapter)
     if args.output.exists():
         raise FileExistsError(f"Choose a new output directory: {args.output}")
-    classifier = CandidateClassifier(dataset, classifier_files(dataset, args.weights_dir), args.device,
-                                     threshold=config["threshold"])
+    adapter = resolve_adapter(args.adapter, args.weights_dir, config["adapter"])
+    weights = classifier_files(dataset, args.weights_dir, download=False)
+    classifier = CandidateClassifier(dataset, weights, args.device, threshold=config["threshold"])
     segmenter = PGSeg(adapter, args.base_model, args.device, args.batch_size)
     args.output.mkdir(parents=True)
     predictions = args.output / "predictions"
@@ -117,15 +128,27 @@ def main(argv=None):
         from .train import main as train
 
         return train(argv[1:])
-    args = parser_for_commands().parse_args(argv)
+    parser = parser_for_commands()
+    args = parser.parse_args(argv)
+    try:
+        run_command(args)
+    except WeightDownloadError as error:
+        parser.exit(1, f"pgseg: {error}\n")
+
+
+def run_command(args):
     if args.command == "prepare":
         from .data import prepare
 
         prepare(args.dataset, args.data_root, args.split, args.output)
     elif args.command == "weights":
-        from .weights import classifier_files
+        from .weights import classifier_files, download_weights
 
-        for path in classifier_files(args.dataset, args.weights_dir):
+        if args.dataset:
+            paths = classifier_files(args.dataset, args.weights_dir)
+        else:
+            paths = download_weights(args.weights_dir or Path("weights"))
+        for path in paths:
             print(path)
     elif args.command == "infer":
         run_prediction(args)
