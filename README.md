@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://huggingface.co/chenxixx/PGSeg"><img alt="PGSeg model on Hugging Face" src="assets/badge-flux.png" height="22"></a>
+  <a href="https://huggingface.co/chenxihuatian/PGSeg"><img alt="PGSeg model on Hugging Face" src="assets/badge-flux.png" height="22"></a>
   <a href="https://drive.google.com/file/d/1d8104qiS_1DlppPFnZIHmQWQ201Ctr4u/view"><img alt="PGSeg weights on Google Drive" src="assets/badge-google-drive.png" height="22"></a>
   <a href="https://pan.baidu.com/s/1d5XytexspdG3mnrJ1AFiMg?pwd=3vdp"><img alt="PGSeg weights on Baidu Netdisk" src="assets/badge-baidu-netdisk.png" height="22"></a>
 </p>
@@ -60,38 +60,55 @@ python -m pip install -r requirements.txt
 pgseg --help
 ```
 
-Accept the FLUX.1-dev terms and authenticate with Hugging Face, or pass
-`--base-model /path/to/FLUX.1-dev` to use a local copy. [FLUX.1-dev on Hugging Face](https://huggingface.co/black-forest-labs/FLUX.1-dev)
-
 ### Weights
 
-Download `PGSeg-weights-v0.1.0.zip` and extract it into `weights/`. The archive
-includes both PGSeg adapters, the City-19 classifier, and their license and
-attribution notices.
+**Scripted download.** From the repository root, run the script below to download
+and verify both PGSeg adapters and all benchmark classifiers. The default
+destination is `weights/`, as used by the inference and evaluation examples.
+If the model repository requires access, sign in with `hf auth login` first.
 
-- Model page and weights. [Hugging Face](https://huggingface.co/chenxixx/PGSeg)
+```sh
+bash scripts/download_weights.sh
+```
+
+**Manual download.** Get `PGSeg-weights-v0.1.0.zip` from one of these channels
+and extract it into `weights/`.
+
+- Model page and weights. [Hugging Face](https://huggingface.co/chenxihuatian/PGSeg)
 - International mirror. [Google Drive](https://drive.google.com/file/d/1d8104qiS_1DlppPFnZIHmQWQ201Ctr4u/view)
 - China mirror, extraction code `3vdp`. [Baidu Netdisk](https://pan.baidu.com/s/1d5XytexspdG3mnrJ1AFiMg?pwd=3vdp)
 
-| File | Use |
-| --- | --- |
-| `weights/coco-10k/mask.safetensors` | COCO and open-vocabulary evaluation |
-| `weights/ade-10k/mask.safetensors` | In-domain ADE20K evaluation |
-| `weights/city19-classifier/city19.pt` | City-19 candidate classes |
+The archive provides the two adapters and the City-19 classifier. Download
+the five remaining classifier files from DiGSeg and save them directly under
+`weights/`, using the paths below. PC-59 uses both PASCAL Context classifiers.
+[DiGSeg classifier files](https://huggingface.co/Hxh-zju/DiGSeg/tree/a8ef7749c485a9e38cd1f2875a6ecf31310d3bcd)
 
-The other classifiers are downloaded and verified automatically during
-evaluation. To fetch the PC-59 and PC-459 checkpoints in advance, run
-`pgseg weights --dataset pc59 --weights-dir weights`. [DiGSeg classifiers](https://huggingface.co/Hxh-zju/DiGSeg/tree/main)
+| Local path | Use | Source |
+| --- | --- | --- |
+| `weights/coco-10k/mask.safetensors` | COCO and open-vocabulary evaluation | PGSeg archive |
+| `weights/ade-10k/mask.safetensors` | In-domain ADE20K evaluation | PGSeg archive |
+| `weights/city19-classifier/city19.pt` | City-19 classifier | PGSeg archive |
+| `weights/01.pt` | COCO-Object and COCO-Stuff classifier | DiGSeg |
+| `weights/02.pt` | ADE-150 classifier | DiGSeg |
+| `weights/A847_0.pt` | ADE-847 classifier | DiGSeg |
+| `weights/PC59_0.pt` | PC-59 classifier | DiGSeg |
+| `weights/PC459_0.pt` | PC-459 classifier, also used for PC-59 | DiGSeg |
+
+**FLUX.1-dev.** Accept the model terms, then run `hf auth login` with an account
+that has access. Inference, evaluation, and training download the base model
+to the Hugging Face cache on first use. To use a local Diffusers copy, pass
+`--base-model /path/to/FLUX.1-dev`. [FLUX.1-dev on Hugging Face](https://huggingface.co/black-forest-labs/FLUX.1-dev)
 
 ### Segment an image
 
 ```sh
-pgseg infer --image photo.jpg --adapter weights/coco-10k/mask.safetensors \
+pgseg infer --image photo.jpg \
   --classes person bicycle "traffic light" --output runs/photo.png
 ```
 
 The output is a native-size integer PNG. The accompanying JSON lists class
-names in ID order and gives the ID for unassigned pixels.
+names in ID order and gives the ID for unassigned pixels. Pass
+`--adapter /path/to/mask.safetensors` to use a different local adapter.
 
 ## Datasets
 
@@ -136,10 +153,10 @@ bash scripts/train/ade20k.sh data runs/train-ade
 ```
 
 Each script builds a training manifest and launches `torchrun` on four GPUs
-by default. Set `NPROC_PER_NODE` to use a different GPU count. Both recipes
+by default. Set `NPROC_PER_NODE` to 1, 2, 4, or 8 to match your GPU count. Both recipes
 train a rank-32 mask LoRA for 10,000 updates at 512×512 with global batch size
 16. The output directories contain inference adapters at the configured
-checkpoint intervals.
+checkpoint intervals. Training starts from FLUX.1-dev and initializes a new LoRA.
 
 ## Results
 
