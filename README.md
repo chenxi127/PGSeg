@@ -84,16 +84,16 @@ the five remaining classifier files from DiGSeg and save them directly under
 `weights/`, using the paths below. PC-59 uses both PASCAL Context classifiers.
 [DiGSeg classifier files](https://huggingface.co/Hxh-zju/DiGSeg/tree/a8ef7749c485a9e38cd1f2875a6ecf31310d3bcd)
 
-| Local path | Use | Source |
-| --- | --- | --- |
-| `weights/coco-10k/mask.safetensors` | COCO and open-vocabulary evaluation | PGSeg archive |
-| `weights/ade-10k/mask.safetensors` | In-domain ADE20K evaluation | PGSeg archive |
-| `weights/city19-classifier/city19.pt` | City-19 classifier | PGSeg archive |
-| `weights/01.pt` | COCO-Object and COCO-Stuff classifier | DiGSeg |
-| `weights/02.pt` | ADE-150 classifier | DiGSeg |
-| `weights/A847_0.pt` | ADE-847 classifier | DiGSeg |
-| `weights/PC59_0.pt` | PC-59 classifier | DiGSeg |
-| `weights/PC459_0.pt` | PC-459 classifier, also used for PC-59 | DiGSeg |
+| Local path | Use |
+| --- | --- |
+| `weights/coco-10k/mask.safetensors` | COCO and open-vocabulary evaluation |
+| `weights/ade-10k/mask.safetensors` | In-domain ADE20K evaluation |
+| `weights/city19-classifier/city19.pt` | City-19 classifier |
+| `weights/01.pt` | COCO-Object and COCO-Stuff classifier |
+| `weights/02.pt` | ADE-150 classifier |
+| `weights/A847_0.pt` | ADE-847 classifier |
+| `weights/PC59_0.pt` | PC-59 classifier |
+| `weights/PC459_0.pt` | PC-459 classifier, also used for PC-59 |
 
 **FLUX.1-dev.** Accept the model terms on Hugging Face using the same account.
 Inference, evaluation, and training download the base model
