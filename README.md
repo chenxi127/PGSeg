@@ -186,4 +186,4 @@ One COCO-Stuff-trained PGSeg adapter is used across all five target vocabularies
 
 ## License
 
-PGSeg code is released under the Apache License 2.0. [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+PGSeg code is released under the Apache License 2.0. [License](LICENSE)
