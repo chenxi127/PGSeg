@@ -1,0 +1,2 @@
+# Install PGSeg and the model dependencies declared in pyproject.toml.
+-e .[model]

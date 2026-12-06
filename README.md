@@ -30,11 +30,34 @@ prompt colors and feeds that correction back before the second denoising step.
 
 ### Install
 
-Use Python 3.10–3.12 and a CUDA GPU with bfloat16 support. Activate a virtual
-environment and install the model dependencies from the repository root.
+The commands below use Python 3.12 on Linux with an NVIDIA GPU that supports
+bfloat16. PGSeg supports Python 3.10–3.12.
+
+**1. Create a Python environment**
 
 ```sh
-python -m pip install -e '.[model]'
+git clone https://github.com/chenxi127/PGSeg.git
+cd PGSeg
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
+
+**2. Install PyTorch 2.6.0 and TorchVision 0.21.0**
+
+Use the CUDA 12.4 wheels with a compatible NVIDIA driver. [PyTorch installation commands](https://pytorch.org/get-started/previous-versions/#v260)
+
+```sh
+python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+```
+
+**3. Install PGSeg and its dependencies**
+
+From the repository root, install [requirements.txt](requirements.txt). The
+dependency versions are declared in [pyproject.toml](pyproject.toml).
+
+```sh
+python -m pip install -r requirements.txt
+pgseg --help
 ```
 
 Accept the FLUX.1-dev terms and authenticate with Hugging Face, or pass
