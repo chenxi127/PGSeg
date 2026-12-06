@@ -184,6 +184,12 @@ One COCO-Stuff-trained PGSeg adapter is used across all five target vocabularies
 | City-19 | 42.47 |
 | **Mean** | **42.63** |
 
+## Acknowledgements
+
+PGSeg adapts FLUX conditioning code from [OminiControl](https://github.com/Yuanshi9815/OminiControl)
+and uses classifiers released by [DiGSeg](https://github.com/huaxh6/DiGSeg)
+for several benchmark evaluations.
+
 ## License
 
 PGSeg code is released under the Apache License 2.0. [License](LICENSE)
