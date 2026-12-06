@@ -1,4 +1,14 @@
 {
+  "release": {
+    "repo": "chenxihuatian/PGSeg",
+    "archive": "PGSeg-weights-v0.1.0.zip",
+    "sha256": "bb58369e3430b9121874faee8ac803cc442523503a790de45408201a2cb3f163",
+    "adapters": {
+      "coco-10k/mask.safetensors": "2741cc7b4dc2a7ac5b12a04434789c0076ceb973f8b0b0cd9a537dcadea34a08",
+      "ade-10k/mask.safetensors": "ccab29994bbdae1c945763cf48131e2659b62839b0865d6e1f48a5e0d57bc9e3"
+    },
+    "documents": ["README.md", "FLUX.1-dev-LICENSE.md", "NOTICE.txt", "city19-classifier/classifier.json", "SHA256SUMS"]
+  },
   "digseg_repo": "Hxh-zju/DiGSeg",
   "revision": "a8ef7749c485a9e38cd1f2875a6ecf31310d3bcd",
   "classifiers": {
