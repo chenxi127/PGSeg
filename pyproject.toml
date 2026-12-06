@@ -9,7 +9,7 @@ description = "Palette-guided semantic segmentation with FLUX.1-dev"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
-license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+license-files = ["LICENSE"]
 dependencies = ["numpy>=1.26,<3", "Pillow>=10"]
 
 [project.optional-dependencies]
