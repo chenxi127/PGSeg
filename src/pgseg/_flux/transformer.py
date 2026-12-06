@@ -8,7 +8,6 @@ from typing import List, Union, Optional, Dict, Any, Tuple
 from diffusers.pipelines import FluxPipeline
 from diffusers.pipelines.flux.pipeline_flux import FluxTransformer2DModel
 from diffusers.models.attention_processor import Attention, F
-from diffusers.models.embeddings import apply_rotary_emb
 from .compile_ops import exact_norm, exact_rotary
 from diffusers.models.normalization import AdaLayerNormZero, AdaLayerNormZeroSingle
 from diffusers.models.attention import FeedForward
@@ -56,53 +55,18 @@ def encode_images(pipeline: FluxPipeline, images: torch.Tensor):
     return images_tokens, images_ids
 
 
-def parse_datamaker_branch_attention(
-    model_config: Optional[Dict[str, Any]] = None,
-) -> tuple[str, Dict[str, Any]]:
-    model_config = model_config or {}
-    branch_config = model_config.get("branch_attention")
-    if not isinstance(branch_config, dict):
-        raise ValueError("model.branch_attention must be a mapping.")
-    mode = str(branch_config.get("mode", "causal")).strip().lower()
-    return mode, branch_config
-
-
-def build_datamaker_group_mask(
-    device: torch.device,
-    model_config: Optional[Dict[str, Any]] = None,
-) -> torch.Tensor:
-    branch_attention, branch_options = parse_datamaker_branch_attention(model_config)
-    if branch_attention in {"full", "open", "all", "all_open", "logical_full_visible"}:
-        return torch.ones((3, 3), dtype=torch.bool, device=device)
-    if branch_attention == "logical_condition_prefix":
-        return torch.tensor([[True, True, False], [True, True, False],
-                             [True, True, True]], dtype=torch.bool, device=device)
-    if branch_attention not in {"causal", "causal_image_mask", "causal_image_see_mask"}:
-        raise ValueError("Invalid branch attention mode.")
-    group_mask = torch.tensor(
-        [
-            [True, True, False],
-            [False, True, False],
-            [True, True, True],
-        ],
-        dtype=torch.bool,
-        device=device,
-    )
-    if branch_attention in {"causal_image_mask", "causal_image_see_mask"}:
-        group_mask[1, 2] = True
-    return group_mask
+def build_datamaker_group_mask(device: torch.device, model_config: Dict[str, Any]) -> torch.Tensor:
+    if model_config.get("branch_attention", {}).get("mode") != "logical_full_visible":
+        raise ValueError("Invalid PGSeg model configuration.")
+    return torch.ones((3, 3), dtype=torch.bool, device=device)
 
 
 def configure_datamaker_token_visibility(token_mask_info, model_config):
-    branch_attention, _ = parse_datamaker_branch_attention(model_config or {})
-    if branch_attention not in {"logical_full_visible", "logical_condition_prefix"}:
-        return token_mask_info
-    if not token_mask_info.get("enabled", False):
-        raise ValueError("Merged text and token span metadata are required.")
-    result = dict(token_mask_info)
-    result["mode"] = "all_valid_text"
-    result["branch_attention"] = branch_attention
-    return result
+    if model_config.get("branch_attention", {}).get("mode") != "logical_full_visible":
+        raise ValueError("Invalid PGSeg model configuration.")
+    if "valid_text_lengths" not in token_mask_info:
+        raise ValueError("Valid text lengths are required.")
+    return token_mask_info
 
 
 def _resolve_adapter_name(adapter: Optional[Union[str, List[str]]]) -> Optional[str]:
@@ -126,8 +90,10 @@ def encode_datamaker_merged_text_prompts(
     device: Optional[torch.device] = None,
     num_images_per_prompt: int = 1,
     max_sequence_length: int = 512,
-    enable_token_attention_mask: bool = False,
+    enable_token_attention_mask: bool = True,
 ):
+    if not enable_token_attention_mask:
+        raise ValueError("Valid text lengths are required.")
     device = device or pipeline._execution_device
     prompt_t5_profile = prompt_t5_profile or prompt_t5_image
     prompt_clip = prompt_clip if prompt_clip is not None else prompt_t5_image
@@ -158,37 +124,17 @@ def encode_datamaker_merged_text_prompts(
 
     text_token_id_rows = []
     text_attention_mask_rows = []
-    caption_lengths = []
-    instruction_starts = []
-    instruction_lengths = []
     valid_text_lengths = []
     for caption, instruction in zip(caption_prompts, instruction_prompts):
-        if enable_token_attention_mask:
-            caption_ids_raw = tokenizer(caption, add_special_tokens=False, truncation=False).input_ids
-            instruction_ids_raw = tokenizer(instruction, add_special_tokens=False, truncation=False).input_ids
-            max_payload_len = max(0, max_sequence_length - 2)
-            caption_budget = min(len(caption_ids_raw), max_payload_len)
-            caption_ids_raw = caption_ids_raw[:caption_budget]
-            instruction_budget = max(0, max_payload_len - len(caption_ids_raw))
-            instruction_ids_raw = instruction_ids_raw[:instruction_budget]
+        caption_ids = tokenizer(caption, add_special_tokens=False, truncation=False).input_ids
+        instruction_ids = tokenizer(instruction, add_special_tokens=False, truncation=False).input_ids
+        max_payload_len = max(0, max_sequence_length - 2)
+        caption_ids = caption_ids[:max_payload_len]
+        instruction_budget = max_payload_len - len(caption_ids)
+        instruction_ids = instruction_ids[:instruction_budget]
 
-            text_token_ids = caption_ids_raw + [eos_token_id] + instruction_ids_raw + [eos_token_id]
-            caption_len = len(caption_ids_raw) + 1
-            instruction_start = caption_len
-            instruction_len = len(instruction_ids_raw) + 1
-            valid_len = len(text_token_ids)
-        else:
-            text_ids_raw = tokenizer(caption, add_special_tokens=False, truncation=False).input_ids
-            max_payload_len = max_sequence_length - 2
-            text_ids_raw = text_ids_raw[:max_payload_len]
-            text_token_ids = text_ids_raw + [eos_token_id]
-            caption_len = len(text_token_ids)
-            instruction_start = caption_len
-            instruction_len = 0
-            valid_len = len(text_token_ids)
-        caption_lengths.append(caption_len)
-        instruction_starts.append(instruction_start)
-        instruction_lengths.append(instruction_len)
+        text_token_ids = caption_ids + [eos_token_id] + instruction_ids + [eos_token_id]
+        valid_len = len(text_token_ids)
         valid_text_lengths.append(valid_len)
 
         if len(text_token_ids) < max_sequence_length:
@@ -217,17 +163,10 @@ def encode_datamaker_merged_text_prompts(
 
     dtype = pipeline.text_encoder.dtype if pipeline.text_encoder is not None else pipeline.transformer.dtype
     text_ids = torch.zeros(prompt_embeds.shape[1], 3, device=device, dtype=dtype)
-    repeat_count = int(num_images_per_prompt)
-    token_mask_info = {"enabled": False}
-    if enable_token_attention_mask:
-        token_mask_info = {
-            "enabled": True,
-            "mode": "caption_image_instruction_mask",
-            "caption_lengths": torch.tensor(caption_lengths, device=device, dtype=torch.long).repeat_interleave(repeat_count),
-            "instruction_starts": torch.tensor(instruction_starts, device=device, dtype=torch.long).repeat_interleave(repeat_count),
-            "instruction_lengths": torch.tensor(instruction_lengths, device=device, dtype=torch.long).repeat_interleave(repeat_count),
-            "valid_text_lengths": torch.tensor(valid_text_lengths, device=device, dtype=torch.long).repeat_interleave(repeat_count),
-        }
+    token_mask_info = {
+        "valid_text_lengths": torch.tensor(valid_text_lengths, device=device, dtype=torch.long)
+        .repeat_interleave(num_images_per_prompt),
+    }
     return prompt_embeds, pooled_prompt_embeds, pooled_mask_prompt_embeds, text_ids, token_mask_info
 
 
@@ -244,14 +183,10 @@ def activate_requested_adapters(
         transformer.set_adapter(adapter_list)
 
 
-# Read once at import; set to 0 for the original routing path when diagnosing.
-SKIP_ZERO_LORA = os.environ.get("OMINI_SKIP_ZERO_LORA", "1") != "0"
-
-
 def _can_skip_zero_lora(module, allow_grad=False):
     # specify_lora retains the original training graph; functional training
     # may opt in only when explicit zero gradients preserve skipped adapters.
-    if not SKIP_ZERO_LORA or (torch.is_grad_enabled() and not allow_grad) or type(module) is not LoraLinear:
+    if (torch.is_grad_enabled() and not allow_grad) or type(module) is not LoraLinear:
         return False
     if module.disable_adapters or module.merged or module.lora_variant:
         return False
@@ -381,20 +316,11 @@ def attn_forward(
     adapters: List[str],
     hidden_states2: Optional[List[torch.FloatTensor]] = [],
     position_embs: Optional[List[torch.Tensor]] = None,
-    group_mask: Optional[torch.Tensor] = None,
-    cache_mode: Optional[str] = None,
-    to_cache: Optional[List[torch.Tensor]] = None,
-    cache_storage: Optional[List[torch.Tensor]] = None,
-    block_idx: int = 0,
-    attention_visualization: Optional[dict] = None,
-    attention_storage: Optional[dict] = None,
-    current_step: int = 0,
     token_attention_mask: Optional[Dict[str, Any]] = None,
     **kwargs: dict,
 ) -> torch.FloatTensor:
     bs, _, _ = hidden_states[0].shape
     h2_n = len(hidden_states2)
-    num_dual_blocks = int(kwargs.get("num_dual_blocks", 0) or 0)
 
     queries, keys, values = [], [], []
 
@@ -441,665 +367,44 @@ def attn_forward(
         queries = [exact_rotary(q, position_embs[i]) for i, q in enumerate(queries)]
         keys = [exact_rotary(k, position_embs[i]) for i, k in enumerate(keys)]
 
-    if cache_mode == "write":
-        for i, (k, v) in enumerate(zip(keys, values)):
-            if to_cache[i]:
-                cache_storage[attn.cache_idx][0].append(k)
-                cache_storage[attn.cache_idx][1].append(v)
+    valid_text_lengths = (token_attention_mask or {}).get("valid_text_lengths")
 
-    capture_attention = False
-    branch_names = None
-    layer_storage = None
-    if attention_visualization and attention_visualization.get("enabled", False):
-        capture_steps = set(attention_visualization.get("steps", []))
-        average_all_layers = bool(attention_visualization.get("average_all_layers", False))
-        capture_layers = attention_visualization.get("layers")
-        if capture_layers is None:
-            single_layer = attention_visualization.get("layer")
-            capture_layers = [] if single_layer is None else [single_layer]
-        capture_layers = {int(layer) for layer in capture_layers}
-        capture_attention = (
-            attention_storage is not None
-            and (average_all_layers or (bool(capture_layers) and block_idx in capture_layers))
-            and current_step in capture_steps
-        )
-        if capture_attention:
-            layer_storage = attention_storage.setdefault(block_idx, {})
-            total_branches = len(keys)
-            if total_branches == 4:
-                branch_names = ["text_image", "text_profile", "image", "profile"]
-            elif total_branches == 3:
-                branch_names = ["text", "image", "profile"]
-            elif total_branches == 2:
-                branch_names = ["text_image", "image"]
-            else:
-                branch_names = [f"branch_{idx}" for idx in range(total_branches)]
-
-    attention_steering = kwargs.get("attention_steering") or {}
-
-    def get_branch_names(total_branches: int) -> List[str]:
-        if total_branches == 4:
-            return ["text_image", "text_profile", "image", "profile"]
-        if total_branches == 3:
-            return ["text", "image", "profile"]
-        if total_branches == 2:
-            return ["text_image", "image"]
-        return [f"branch_{idx}" for idx in range(total_branches)]
-
-    def should_apply_attention_steering(query_branch_idx: int, key_indices: List[int]) -> bool:
-        if not attention_steering or not attention_steering.get("enabled", False):
-            return False
-        if current_step not in {int(step) for step in attention_steering.get("steps", [])}:
-            return False
-        layers = attention_steering.get("layers")
-        if layers is None:
-            layer = attention_steering.get("layer")
-            layers = [] if layer is None else [layer]
-        if block_idx not in {int(layer) for layer in layers}:
-            return False
-        steering_spans = attention_steering.get("spans") or []
-        if not steering_spans:
-            return False
-        names = get_branch_names(len(keys))
-        query_name = names[query_branch_idx] if query_branch_idx < len(names) else ""
-        if query_name != "profile":
-            return False
-        text_idx = names.index("text_profile") if "text_profile" in names else names.index("text") if "text" in names else None
-        return text_idx is not None and text_idx in key_indices
-
-    def apply_attention_steering(
-        probs: torch.Tensor,
-        key_indices: List[int],
-        key_tensors: List[torch.Tensor],
-    ) -> torch.Tensor:
-        names = get_branch_names(len(keys))
-        text_idx = names.index("text_profile") if "text_profile" in names else names.index("text")
-        text_offset = 0
-        for key_idx, key_tensor in zip(key_indices, key_tensors):
-            if key_idx == text_idx:
-                break
-            text_offset += int(key_tensor.shape[2])
-
-        text_len = int(keys[text_idx].shape[2])
-        strength = float(attention_steering.get("strength", 0.5))
-        include_background = bool(attention_steering.get("include_background", False))
-        eps = torch.finfo(probs.dtype).eps
-        probs = probs.clone()
-
-        for batch_idx, sample_spans in enumerate(attention_steering.get("spans") or []):
-            if batch_idx >= probs.shape[0]:
-                break
-            for span in sample_spans:
-                if (
-                    not include_background
-                    and str(span.get("category", "")).strip().lower() == "everything else"
-                ):
-                    continue
-                cat_start, cat_end = span.get("category_span", (0, 0))
-                color_start, color_end = span.get("color_span", (0, 0))
-                cat_start = max(0, min(int(cat_start), text_len))
-                cat_end = max(cat_start, min(int(cat_end), text_len))
-                color_start = max(0, min(int(color_start), text_len))
-                color_end = max(color_start, min(int(color_end), text_len))
-                if cat_end <= cat_start or color_end <= color_start:
-                    continue
-
-                cat_slice = slice(text_offset + cat_start, text_offset + cat_end)
-                color_slice = slice(text_offset + color_start, text_offset + color_end)
-                category_mass = probs[batch_idx, :, :, cat_slice].mean(dim=-1, keepdim=True)
-                color_mass = probs[batch_idx, :, :, color_slice].sum(dim=-1, keepdim=True)
-                mixed = (
-                    (1.0 - strength) * probs[batch_idx, :, :, color_slice]
-                    + strength * category_mass
-                )
-                mixed = mixed / mixed.sum(dim=-1, keepdim=True).clamp_min(eps)
-                probs[batch_idx, :, :, color_slice] = mixed * color_mass
-
-        return probs / probs.sum(dim=-1, keepdim=True).clamp_min(eps)
-
-    def branch_pair_visible(query_idx: int, key_idx: int) -> bool:
-        layerwise_mode = str((token_attention_mask or {}).get("layerwise_mode", "")).strip().lower()
-        if layerwise_mode in {
-            "dual_mask_to_image",
-            "dual_only_mask_to_image",
-            "mask_to_image_dual_only",
-        }:
-            branch_names_for_layer = get_branch_names(len(keys))
-            query_name = branch_names_for_layer[query_idx] if query_idx < len(branch_names_for_layer) else ""
-            key_name = branch_names_for_layer[key_idx] if key_idx < len(branch_names_for_layer) else ""
-            is_single_block = num_dual_blocks > 0 and int(block_idx) >= num_dual_blocks
-            if is_single_block and query_name == "image" and key_name == "profile":
-                return False
-        if group_mask is None:
-            return True
-        value = group_mask[query_idx][key_idx]
-        return bool(value.item()) if torch.is_tensor(value) else bool(value)
-
-    def projected_mask_key_value_for_image(
-        query_idx: int,
-        key_idx: int,
-    ) -> Optional[Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
-        mask_cfg = token_attention_mask or {}
-        mode = str(mask_cfg.get("mode", "")).strip().lower()
-        if mode not in {"proj", "projected_mask_to_image", "gated_mask_to_image"}:
+    def build_token_attn_mask(query_branch_idx, query, total_key_len):
+        if valid_text_lengths is None:
             return None
-        branch_names_for_layer = get_branch_names(len(keys))
-        query_name = branch_names_for_layer[query_idx] if query_idx < len(branch_names_for_layer) else ""
-        key_name = branch_names_for_layer[key_idx] if key_idx < len(branch_names_for_layer) else ""
-        if query_name != "image" or key_name != "profile":
-            return None
-        if not hasattr(attn, "mask_to_image_proj") or not hasattr(attn, "mask_to_image_alpha"):
-            return None
-        hidden_idx = key_idx - h2_n
-        if hidden_idx < 0 or hidden_idx >= len(hidden_states):
-            return None
-
-        source_hidden = hidden_states[hidden_idx].detach()
-        projected_hidden = attn.mask_to_image_proj(source_hidden)
-        alpha = attn.mask_to_image_alpha.to(
-            device=projected_hidden.device,
-            dtype=projected_hidden.dtype,
-        )
-
-        projection_adapter = adapters[query_idx] if query_idx < len(adapters) else None
-        with specify_lora((attn.to_k, attn.to_v), projection_adapter):
-            projected_key = attn.to_k(projected_hidden)
-            projected_value = attn.to_v(projected_hidden)
-
-        projected_key, projected_value = map(
-            lambda x: x.view(bs, -1, attn.heads, head_dim).transpose(1, 2),
-            (projected_key, projected_value),
-        )
-        projected_key = attn.norm_k(projected_key)
-        if position_embs is not None:
-            projected_key = apply_rotary_emb(projected_key, position_embs[key_idx])
-        return projected_key, projected_value, alpha
-
-    def token_span_tensor(name: str, default: int, device: torch.device) -> torch.Tensor:
-        value = (token_attention_mask or {}).get(name)
-        if value is None:
-            tensor = torch.full((bs,), int(default), device=device, dtype=torch.long)
-        elif torch.is_tensor(value):
-            tensor = value.to(device=device, dtype=torch.long).flatten()
-        else:
-            tensor = torch.tensor(value, device=device, dtype=torch.long).flatten()
-        if tensor.numel() == 1 and bs > 1:
-            tensor = tensor.expand(bs)
-        if tensor.numel() < bs:
-            tensor = tensor.repeat((bs + tensor.numel() - 1) // tensor.numel())
-        return tensor[:bs]
-
-    def build_token_attn_mask(
-        query_branch_idx: int,
-        key_indices: List[int],
-        key_tensors: List[torch.Tensor],
-        query_tensor: torch.Tensor,
-    ) -> Optional[torch.Tensor]:
-        mask_cfg = token_attention_mask or {}
-        if not bool(mask_cfg.get("enabled", False)):
-            return None
-        mode = str(mask_cfg.get("mode", "")).strip().lower()
-        image_no_instruction_modes = {
-            "image_no_instruction",
-            "block_image_instruction",
-            "full_no_image_instruction",
-            "no_image_instruction",
-            "proj",
-            "projected_mask_to_image",
-            "gated_mask_to_image",
-        }
-        if mode not in {"caption_image_instruction_mask", "all_valid_text", *image_no_instruction_modes}:
-            return None
-        if len(keys) != 3:
-            return None
-
-        text_branch_idx = 0
-        image_branch_idx = 1
-        text_len = int(keys[text_branch_idx].shape[2])
-        query_len = int(query_tensor.shape[2])
-        total_key_len = sum(int(k.shape[2]) for k in key_tensors)
-        visibility = torch.ones(
-            (bs, query_len, total_key_len),
-            device=query_tensor.device,
-            dtype=torch.bool,
-        )
-
-        caption_lens = token_span_tensor("caption_lengths", text_len, query_tensor.device).clamp(0, text_len)
-        instruction_starts = token_span_tensor("instruction_starts", text_len, query_tensor.device).clamp(0, text_len)
-        instruction_lens = token_span_tensor("instruction_lengths", 0, query_tensor.device).clamp(0, text_len)
-        valid_lens = token_span_tensor("valid_text_lengths", text_len, query_tensor.device).clamp(1, text_len)
-
-        key_offsets = {}
-        offset = 0
-        for key_idx, key_tensor in zip(key_indices, key_tensors):
-            key_offsets[key_idx] = (offset, offset + int(key_tensor.shape[2]))
-            offset += int(key_tensor.shape[2])
-
-        if mode in image_no_instruction_modes:
-            if text_branch_idx not in key_offsets or query_branch_idx != image_branch_idx:
-                return None
-            text_start, text_end = key_offsets[text_branch_idx]
-            key_positions = torch.arange(text_len, device=query_tensor.device).unsqueeze(0)
-            instruction_ends = (instruction_starts + instruction_lens).clamp(0, text_len)
-            instruction_keys = (
-                (key_positions >= instruction_starts.unsqueeze(1))
-                & (key_positions < instruction_ends.unsqueeze(1))
-            )
-            visibility[:, :, text_start:text_end] = ~instruction_keys.unsqueeze(1)
-            blocked = ~visibility
-            if not bool(blocked.any()):
-                return None
-            min_value = torch.finfo(query_tensor.dtype).min
-            return torch.zeros(
-                (bs, 1, query_len, total_key_len),
-                device=query_tensor.device,
-                dtype=query_tensor.dtype,
-            ).masked_fill(blocked.unsqueeze(1), min_value)
-
-        if text_branch_idx in key_offsets:
-            text_start, text_end = key_offsets[text_branch_idx]
-            visibility[:, :, text_start:text_end] = False
-            key_positions = torch.arange(text_len, device=query_tensor.device).unsqueeze(0)
-
-            if query_branch_idx == text_branch_idx:
-                query_positions = torch.arange(query_len, device=query_tensor.device).unsqueeze(0)
-                caption_rows = query_positions < caption_lens.unsqueeze(1)
-                valid_rows = query_positions < valid_lens.unsqueeze(1)
-                caption_keys = key_positions < caption_lens.unsqueeze(1)
-                valid_keys = key_positions < valid_lens.unsqueeze(1)
-                text_visibility = torch.where(
-                    caption_rows.unsqueeze(-1),
-                    caption_keys.unsqueeze(1),
-                    valid_keys.unsqueeze(1),
-                )
-                text_visibility = torch.where(
-                    valid_rows.unsqueeze(-1),
-                    text_visibility,
-                    valid_keys.unsqueeze(1),
-                )
-                if mode == "all_valid_text":
-                    text_visibility = valid_keys.unsqueeze(1).expand(-1, query_len, -1)
-                visibility[:, :, text_start:text_end] = text_visibility
-            elif query_branch_idx == image_branch_idx:
-                caption_keys = key_positions < caption_lens.unsqueeze(1)
-                if mode == "all_valid_text":
-                    caption_keys = key_positions < valid_lens.unsqueeze(1)
-                visibility[:, :, text_start:text_end] = caption_keys.unsqueeze(1)
-            else:
-                valid_keys = key_positions < valid_lens.unsqueeze(1)
-                visibility[:, :, text_start:text_end] = valid_keys.unsqueeze(1)
-
-        if mode == "all_valid_text" and query_branch_idx == text_branch_idx:
-            query_positions = torch.arange(query_len, device=query_tensor.device).unsqueeze(0)
+        text_len = keys[0].shape[2]
+        valid_lens = valid_text_lengths.to(device=query.device, dtype=torch.long).clamp(1, text_len)
+        query_len = query.shape[2]
+        visibility = torch.ones((bs, query_len, total_key_len), device=query.device, dtype=torch.bool)
+        key_positions = torch.arange(text_len, device=query.device).unsqueeze(0)
+        valid_keys = key_positions < valid_lens.unsqueeze(1)
+        visibility[:, :, :text_len] = valid_keys.unsqueeze(1)
+        if query_branch_idx == 0:
+            query_positions = torch.arange(query_len, device=query.device).unsqueeze(0)
             valid_rows = query_positions < valid_lens.unsqueeze(1)
-            for key_idx in (1, 2):
-                if key_idx in key_offsets:
-                    start, end = key_offsets[key_idx]
-                    visibility[:, :, start:end] = valid_rows.unsqueeze(-1)
-
-        if query_branch_idx == text_branch_idx and image_branch_idx in key_offsets:
-            image_start, image_end = key_offsets[image_branch_idx]
-            visibility[:, :, image_start:image_end] = False
-            query_positions = torch.arange(query_len, device=query_tensor.device).unsqueeze(0)
-            valid_text_rows = query_positions < valid_lens.unsqueeze(1)
-            visibility[:, :, image_start:image_end] = valid_text_rows.unsqueeze(-1)
-
+            visibility[:, :, text_len:] = valid_rows.unsqueeze(-1)
         blocked = ~visibility
         if not bool(blocked.any()):
             return None
-        min_value = torch.finfo(query_tensor.dtype).min
         return torch.zeros(
-            (bs, 1, query_len, total_key_len),
-            device=query_tensor.device,
-            dtype=query_tensor.dtype,
-        ).masked_fill(blocked.unsqueeze(1), min_value)
-
-    def store_pairwise_attention(
-        storage: dict,
-        storage_key: str,
-        query_tensor: torch.Tensor,
-        key_tensor: torch.Tensor,
-        branch_mode: str,
-        query_branch_name: str,
-        key_branch_name: str,
-    ):
-        scores = torch.matmul(query_tensor, key_tensor.transpose(-2, -1)) / (head_dim ** 0.5)
-        probs = F.softmax(scores, dim=-1).float().mean(dim=1)
-        payload = {
-            "mode": branch_mode,
-            "query_branch": query_branch_name,
-            "key_branch": key_branch_name,
-            "matrix": probs[0].cpu().numpy(),
-            "query_segments": [
-                {"name": query_branch_name, "start": 0, "end": int(probs.shape[1])}
-            ],
-            "key_segments": [
-                {"name": key_branch_name, "start": 0, "end": int(probs.shape[2])}
-            ],
-        }
-        if branch_mode in {"cross_query", "cross_dual"}:
-            payload["query_map"] = probs.amax(dim=-1).cpu().numpy()
-        if branch_mode in {"self_key", "cross_key", "cross_dual"}:
-            payload["key_map"] = probs.mean(dim=1).cpu().numpy()
-        storage[storage_key] = payload
-
-    def store_visible_attention(
-        storage: dict,
-        storage_key: str,
-        query_idx: int,
-    ):
-        visible_indices = [
-            idx for idx in range(len(keys)) if branch_pair_visible(query_idx, idx)
-        ]
-        visible_keys = [keys[idx] for idx in visible_indices]
-        scores = torch.matmul(
-            queries[query_idx], torch.cat(visible_keys, dim=2).transpose(-2, -1)
-        ) / (head_dim ** 0.5)
-        probs = F.softmax(scores, dim=-1).float().mean(dim=1)
-
-        key_segments = []
-        offset = 0
-        for idx in visible_indices:
-            seg_len = int(keys[idx].shape[2])
-            key_segments.append(
-                {"name": branch_names[idx], "start": offset, "end": offset + seg_len}
-            )
-            offset += seg_len
-
-        storage[storage_key] = {
-            "mode": "visible",
-            "query_branch": branch_names[query_idx],
-            "matrix": probs[0].cpu().numpy(),
-            "query_segments": [
-                {
-                    "name": branch_names[query_idx],
-                    "start": 0,
-                    "end": int(probs.shape[1]),
-                }
-            ],
-            "key_segments": key_segments,
-            "query_map": probs.amax(dim=-1).cpu().numpy(),
-            "key_map": probs.mean(dim=1).cpu().numpy(),
-        }
-
-    def store_group_attention(
-        storage: dict,
-        storage_key: str,
-        branch_indices: List[int],
-    ):
-        if not branch_indices:
-            return
-
-        key_segments = []
-        total_key_len = 0
-        for idx in branch_indices:
-            seg_len = int(keys[idx].shape[2])
-            key_segments.append(
-                {"name": branch_names[idx], "start": total_key_len, "end": total_key_len + seg_len}
-            )
-            total_key_len += seg_len
-
-        query_segments = []
-        total_query_len = 0
-        full_rows = []
-        full_visibility_rows = []
-
-        for query_idx in branch_indices:
-            query_len = int(queries[query_idx].shape[2])
-            query_segments.append(
-                {
-                    "name": branch_names[query_idx],
-                    "start": total_query_len,
-                    "end": total_query_len + query_len,
-                }
-            )
-            total_query_len += query_len
-
-            visible_indices = [
-                key_idx for key_idx in branch_indices if branch_pair_visible(query_idx, key_idx)
-            ]
-            visible_keys = [keys[idx] for idx in visible_indices]
-            if not visible_keys:
-                full_rows.append(
-                    torch.zeros(
-                        bs,
-                        query_len,
-                        total_key_len,
-                        device=queries[query_idx].device,
-                        dtype=torch.float32,
-                    )
-                )
-                full_visibility_rows.append(
-                    torch.zeros(
-                        query_len,
-                        total_key_len,
-                        device=queries[query_idx].device,
-                        dtype=torch.bool,
-                    )
-                )
-                continue
-
-            scores = torch.matmul(
-                queries[query_idx], torch.cat(visible_keys, dim=2).transpose(-2, -1)
-            ) / (head_dim ** 0.5)
-            probs_visible = F.softmax(scores, dim=-1).float().mean(dim=1)
-
-            full_probs = torch.zeros(
-                bs,
-                query_len,
-                total_key_len,
-                device=probs_visible.device,
-                dtype=torch.float32,
-            )
-            visibility_row = torch.zeros(
-                query_len,
-                total_key_len,
-                device=probs_visible.device,
-                dtype=torch.bool,
-            )
-
-            visible_offset = 0
-            key_offset = 0
-            for key_idx in branch_indices:
-                key_len = int(keys[key_idx].shape[2])
-                if key_idx in visible_indices:
-                    full_probs[:, :, key_offset:key_offset + key_len] = probs_visible[
-                        :, :, visible_offset:visible_offset + key_len
-                    ]
-                    visibility_row[:, key_offset:key_offset + key_len] = True
-                    visible_offset += key_len
-                key_offset += key_len
-
-            full_rows.append(full_probs)
-            full_visibility_rows.append(visibility_row)
-
-        matrix = torch.cat(full_rows, dim=1)
-        visibility_mask = torch.cat(full_visibility_rows, dim=0)
-        storage[storage_key] = {
-            "mode": "group",
-            "matrix": matrix[0].cpu().numpy(),
-            "visibility_mask": visibility_mask.cpu().numpy(),
-            "query_segments": query_segments,
-            "key_segments": key_segments,
-        }
-
-    if capture_attention:
-        branch_idx_by_name = {name: idx for idx, name in enumerate(branch_names)}
-        text_image_idx = branch_idx_by_name.get(
-            "text_image", branch_idx_by_name.get("text")
-        )
-        text_profile_idx = branch_idx_by_name.get(
-            "text_profile", branch_idx_by_name.get("text")
-        )
-        if "image" in branch_idx_by_name and text_image_idx is not None:
-            image_idx = branch_idx_by_name["image"]
-            store_group_attention(
-                layer_storage,
-                "image_text_group",
-                [text_image_idx, image_idx],
-            )
-            store_visible_attention(
-                layer_storage,
-                "image_visible",
-                image_idx,
-            )
-            if branch_pair_visible(image_idx, text_image_idx):
-                store_pairwise_attention(
-                    layer_storage,
-                    "image_text_cross",
-                    queries[image_idx],
-                    keys[text_image_idx],
-                    "cross_query",
-                    branch_names[image_idx],
-                    branch_names[text_image_idx],
-                )
-            if branch_pair_visible(image_idx, image_idx):
-                store_pairwise_attention(
-                    layer_storage,
-                    "image_self",
-                    queries[image_idx],
-                    keys[image_idx],
-                    "self_key",
-                    branch_names[image_idx],
-                    branch_names[image_idx],
-                )
-        if "profile" in branch_idx_by_name and text_profile_idx is not None:
-            profile_idx = branch_idx_by_name["profile"]
-            store_group_attention(
-                layer_storage,
-                "profile_text_group",
-                [text_profile_idx, profile_idx],
-            )
-            store_visible_attention(
-                layer_storage,
-                "profile_visible",
-                profile_idx,
-            )
-            if branch_pair_visible(profile_idx, text_profile_idx):
-                store_pairwise_attention(
-                    layer_storage,
-                    "profile_text_cross",
-                    queries[profile_idx],
-                    keys[text_profile_idx],
-                    "cross_query",
-                    branch_names[profile_idx],
-                    branch_names[text_profile_idx],
-                )
-            if branch_pair_visible(profile_idx, profile_idx):
-                store_pairwise_attention(
-                    layer_storage,
-                    "profile_self",
-                    queries[profile_idx],
-                    keys[profile_idx],
-                    "self_key",
-                    branch_names[profile_idx],
-                    branch_names[profile_idx],
-                )
-        if "profile" in branch_idx_by_name and "image" in branch_idx_by_name:
-            profile_idx = branch_idx_by_name["profile"]
-            image_idx = branch_idx_by_name["image"]
-            store_group_attention(
-                layer_storage,
-                "profile_image_group",
-                [image_idx, profile_idx],
-            )
-            if branch_pair_visible(profile_idx, image_idx):
-                store_pairwise_attention(
-                    layer_storage,
-                    "profile_image_cross",
-                    queries[profile_idx],
-                    keys[image_idx],
-                    "cross_dual",
-                    branch_names[profile_idx],
-                    branch_names[image_idx],
-                )
-        layer_storage["block_idx"] = block_idx
-        layer_storage["step_idx"] = current_step
-
-    binding_cfg = kwargs.get("attention_binding")
-    binding_storage = kwargs.get("attention_binding_storage")
-    if binding_cfg and binding_cfg.get("enabled", False) and binding_storage is not None:
-        binding_layer = int(binding_cfg.get("layer", 17))
-        if block_idx == binding_layer:
-            total_branches = len(keys)
-            if total_branches == 3:
-                binding_branch_names = ["text", "image", "profile"]
-            elif total_branches == 4:
-                binding_branch_names = ["text_image", "text_profile", "image", "profile"]
-            else:
-                binding_branch_names = [f"branch_{idx}" for idx in range(total_branches)]
-            branch_idx_by_name = {name: idx for idx, name in enumerate(binding_branch_names)}
-            profile_idx = branch_idx_by_name.get("profile")
-            text_idx = branch_idx_by_name.get("text", branch_idx_by_name.get("text_profile"))
-            if (
-                profile_idx is not None
-                and text_idx is not None
-                and branch_pair_visible(profile_idx, text_idx)
-            ):
-                scores = torch.matmul(
-                    queries[profile_idx],
-                    keys[text_idx].transpose(-2, -1),
-                ) / (head_dim ** 0.5)
-                probs = F.softmax(scores, dim=-1).mean(dim=1)
-                binding_storage["profile_text_cross"] = probs
-                binding_storage["layer"] = block_idx
+            (bs, 1, query_len, total_key_len), device=query.device, dtype=query.dtype,
+        ).masked_fill(blocked.unsqueeze(1), torch.finfo(query.dtype).min)
 
     attn_outputs = []
     for i, query in enumerate(queries):
-        keys_, values_ = [], []
-        key_indices = []
-        residual_projected_mask_output = None
-        residual_projected_mask_alpha = None
-        for j, (k, v) in enumerate(zip(keys, values)):
-            if (group_mask is not None) and not branch_pair_visible(i, j):
-                continue
-            projected_kv = projected_mask_key_value_for_image(i, j)
-            if projected_kv is not None:
-                projected_k, projected_v, projected_alpha = projected_kv
-                residual_projected_mask_output = F.scaled_dot_product_attention(
-                    query,
-                    projected_k,
-                    projected_v,
-                ).to(query.dtype)
-                residual_projected_mask_alpha = projected_alpha
-                continue
-            keys_.append(k)
-            values_.append(v)
-            key_indices.append(j)
-        if cache_mode == "read":
-            keys_.extend(cache_storage[attn.cache_idx][0])
-            values_.extend(cache_storage[attn.cache_idx][1])
-        key_cat = torch.cat(keys_, dim=2)
-        value_cat = torch.cat(values_, dim=2)
+        key_cat = torch.cat(keys, dim=2)
+        value_cat = torch.cat(values, dim=2)
         # Cache only masks for the current transformer invocation.
         mask_cache = kwargs.get("_token_attn_mask_cache")
-        mask_key = (
-            i, tuple(key_indices), tuple(k.shape[2] for k in keys_),
-            query.shape[0], query.shape[2], query.device, query.dtype,
-        )
+        mask_key = (i, tuple(k.shape[2] for k in keys), bs, query.shape[2], query.device, query.dtype)
         if mask_cache is None:
-            attn_mask = build_token_attn_mask(i, key_indices, keys_, query)
+            attn_mask = build_token_attn_mask(i, query, key_cat.shape[2])
         else:
             if mask_key not in mask_cache:
-                mask_cache[mask_key] = build_token_attn_mask(i, key_indices, keys_, query)
+                mask_cache[mask_key] = build_token_attn_mask(i, query, key_cat.shape[2])
             attn_mask = mask_cache[mask_key]
 
-        if should_apply_attention_steering(i, key_indices):
-            scores = torch.matmul(query, key_cat.transpose(-2, -1)) / (head_dim ** 0.5)
-            if attn_mask is not None:
-                scores = scores + attn_mask
-            probs = F.softmax(scores, dim=-1).to(query.dtype)
-            probs = apply_attention_steering(probs, key_indices, keys_)
-            attn_output = torch.matmul(probs, value_cat).to(query.dtype)
-        else:
-            attn_output = F.scaled_dot_product_attention(
-                query,
-                key_cat,
-                value_cat,
-                attn_mask=attn_mask,
-            ).to(query.dtype)
-        if residual_projected_mask_output is not None:
-            attn_output = attn_output + residual_projected_mask_alpha * residual_projected_mask_output
+        attn_output = F.scaled_dot_product_attention(query, key_cat, value_cat, attn_mask=attn_mask).to(query.dtype)
         attn_output = attn_output.transpose(1, 2).reshape(bs, -1, attn.heads * head_dim)
         attn_outputs.append(attn_output)
 
@@ -1228,15 +533,12 @@ def single_block_forward(
     return h_out
 
 
-# Preserve the original GEMMs; trade a bounded set of activations for fewer
-# recomputed forwards. Set 0 to restore checkpointing for all blocks.
 UNCHECKPOINT_LAST_BLOCKS = max(0, int(os.environ.get("OMINI_UNCHECKPOINT_LAST_BLOCKS", "4")))
 
 
 # The first eager block initializes the token-mask cache for this forward pass.
 COMPILE_BLOCKS = os.environ.get("OMINI_COMPILE_BLOCKS", "0") == "1"
 _COMPILED_BLOCKS = {}
-_COMPILED_BLOCK_CALLS = 0
 _COMPILE_OPTIONS = {
     "emulate_precision_casts": True,
     "pattern_matcher": False,
@@ -1246,36 +548,21 @@ _COMPILE_OPTIONS = {
 }
 
 
-def _compile_compatible(transformer, kwargs, dual, single, attention):
-    if torch.is_grad_enabled() or not COMPILE_BLOCKS or not kwargs.get("_functional_lora", False):
-        return False
-    if not next(transformer.parameters()).is_cuda:
-        return False
-    if (dual is not globals()["block_forward"] or single is not globals()["single_block_forward"]
-            or attention is not globals()["attn_forward"]):
-        return False
-    if kwargs.get("cache_mode") is not None or "_token_attn_mask_cache" not in kwargs:
-        return False
-    if any((kwargs.get(key) or {}).get("enabled", False) for key in (
-            "attention_visualization", "attention_binding", "attention_steering")):
-        return False
-    if any(kwargs.get(key) is not None for key in ("attention_storage", "attention_binding_storage")):
-        return False
-    token = kwargs.get("token_attention_mask") or {}
-    if token.get("layerwise_mode"):
-        return False
-    return not token.get("enabled", False) or token.get("mode") in {
-        "caption_image_instruction_mask", "image_no_instruction",
-    }
+def _compile_compatible(transformer, kwargs):
+    return (
+        not torch.is_grad_enabled()
+        and COMPILE_BLOCKS
+        and kwargs["_functional_lora"]
+        and next(transformer.parameters()).is_cuda
+        and not kwargs["token_attention_mask"]
+    )
 
 
 def _run_inference_block(fn, block_kwargs):
-    global _COMPILED_BLOCK_CALLS
     if not block_kwargs.get("_compile_blocks", False) or block_kwargs["block_idx"] == 0:
         return fn(**block_kwargs)
     if fn not in _COMPILED_BLOCKS:
         _COMPILED_BLOCKS[fn] = torch.compile(fn, fullgraph=True, dynamic=False, options=_COMPILE_OPTIONS)
-    _COMPILED_BLOCK_CALLS += 1
     return _COMPILED_BLOCKS[fn](**block_kwargs)
 
 
@@ -1298,20 +585,22 @@ def transformer_forward_multi_output(
     timesteps: List[torch.LongTensor] = None,
     guidances: List[torch.Tensor] = None,
     adapters: List[str] = None,
-    single_block_forward=single_block_forward,
-    block_forward=block_forward,
-    attn_forward=attn_forward,
-    **kwargs: dict,
+    *,
+    token_attention_mask: Optional[Dict[str, Any]] = None,
+    group_mask: Optional[torch.Tensor] = None,
+    return_dict: bool = False,
 ):
     self = transformer
-    kwargs = dict(kwargs)
-    kwargs["_functional_lora"] = _ready_for_routed_lora(self)
-    if kwargs.pop("reuse_token_masks", True) and kwargs.get("cache_mode") is None:
-        kwargs["_token_attn_mask_cache"] = {}
-    if torch.is_tensor(kwargs.get("group_mask")):
-        kwargs = dict(kwargs)
-        kwargs["group_mask"] = kwargs["group_mask"].detach().cpu().tolist()
-    kwargs["_compile_blocks"] = _compile_compatible(self, kwargs, block_forward, single_block_forward, attn_forward)
+    if return_dict:
+        raise ValueError("PGSeg returns transformer outputs as a tuple.")
+    if group_mask is not None and not bool(group_mask.all()):
+        raise ValueError("Invalid PGSeg branch mask.")
+    kwargs = {
+        "_functional_lora": _ready_for_routed_lora(self),
+        "_token_attn_mask_cache": {},
+        "token_attention_mask": token_attention_mask,
+    }
+    kwargs["_compile_blocks"] = _compile_compatible(self, kwargs)
     txt_n = len(text_features) if text_features is not None else 0
 
     adapters = adapters or [None] * (txt_n + len(image_features))
@@ -1354,7 +643,6 @@ def transformer_forward_multi_output(
             "adapters": adapters,
             "attn_forward": attn_forward,
             "block_idx": block_idx,
-            "num_dual_blocks": len(self.transformer_blocks),
             **kwargs,
         }
         if _checkpoint_block(self, block_idx):
@@ -1376,7 +664,6 @@ def transformer_forward_multi_output(
             "adapters": adapters,
             "attn_forward": attn_forward,
             "block_idx": block_idx,
-            "num_dual_blocks": len(self.transformer_blocks),
             **kwargs,
         }
         if _checkpoint_block(self, block_idx):
