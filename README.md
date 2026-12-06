@@ -65,11 +65,10 @@ pgseg --help
 ### Weights
 
 **Scripted download.** From the repository root, run the script below to download
-and verify both PGSeg adapters and all benchmark classifiers. The default
-destination is `weights/`, as used by the inference and evaluation examples.
-If the model repository requires access, sign in with `hf auth login` first.
+and verify both PGSeg adapters and all benchmark classifiers.
 
 ```sh
+hf auth login
 bash scripts/download_weights.sh
 ```
 
@@ -96,8 +95,8 @@ the five remaining classifier files from DiGSeg and save them directly under
 | `weights/PC59_0.pt` | PC-59 classifier | DiGSeg |
 | `weights/PC459_0.pt` | PC-459 classifier, also used for PC-59 | DiGSeg |
 
-**FLUX.1-dev.** Accept the model terms, then run `hf auth login` with an account
-that has access. Inference, evaluation, and training download the base model
+**FLUX.1-dev.** Accept the model terms on Hugging Face using the same account.
+Inference, evaluation, and training download the base model
 to the Hugging Face cache on first use. To use a local Diffusers copy, pass
 `--base-model /path/to/FLUX.1-dev`. [FLUX.1-dev on Hugging Face](https://huggingface.co/black-forest-labs/FLUX.1-dev)
 
