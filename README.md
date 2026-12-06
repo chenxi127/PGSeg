@@ -22,9 +22,11 @@
   <a href="assets/pgseg-overview.png"><img src="assets/pgseg-overview.png" width="100%" alt="PGSeg overview showing mask LoRA training, image-conditioned color prompts, and two-step palette-guided refinement"></a>
 </p>
 
-PGSeg adapts FLUX.1-dev with a mask-branch LoRA to generate a joint RGB mask for
-up to four classes per request. It corrects the initial prediction using the
-prompt colors and feeds that correction back before the second denoising step.
+PGSeg generates segmentation masks directly from color prompts, using a finite
+RGB palette to encode multiple classes in a single generation. In palette-guided
+few-step inference, PGSeg matches the initial decoded mask against target
+colors and feeds the resulting correction back into the latent state before the
+second prediction.
 
 ## Quick Start
 
