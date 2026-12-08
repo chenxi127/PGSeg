@@ -7,10 +7,6 @@
 <p align="center">
   <a href="https://arxiv.org/abs/2612.10535"><img alt="PGSeg paper on arXiv: 2612.10535" src="https://img.shields.io/badge/arXiv-2612.10535-B31B1B?style=flat-square&amp;logo=arxiv&amp;logoColor=white" height="22"></a>
   <a href="https://huggingface.co/chenxihuatian/PGSeg"><img alt="PGSeg model on Hugging Face" src="https://img.shields.io/badge/Hugging%20Face-Model-F5C842?style=flat-square&amp;logo=huggingface&amp;logoColor=FFD21E" height="22"></a>
-  <a href="#citation"><img alt="PGSeg BibTeX citation" src="https://img.shields.io/badge/Citation-BibTeX-2F6888?style=flat-square" height="22"></a>
-</p>
-
-<p align="center">
   <a href="https://drive.google.com/file/d/1d8104qiS_1DlppPFnZIHmQWQ201Ctr4u/view"><img alt="PGSeg weights on Google Drive" src="assets/badge-google-drive.png" height="22"></a>
   <a href="https://pan.baidu.com/s/1d5XytexspdG3mnrJ1AFiMg?pwd=3vdp"><img alt="PGSeg weights on Baidu Netdisk" src="assets/badge-baidu-netdisk.png" height="22"></a>
 </p>
