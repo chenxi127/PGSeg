@@ -184,6 +184,22 @@ One COCO-Stuff-trained PGSeg adapter is used across all five target vocabularies
 | City-19 | 42.47 |
 | **Mean** | **42.63** |
 
+## Citation
+
+If you find this work useful, please cite our paper:
+
+```bibtex
+@misc{guo2026pgseg,
+  title = {{PGSeg}: Color-Prompted Generative Segmentation with Palette-Guided Refinement},
+  author = {Xiangtian Guo and Zhenyuan Chen and Xiang Li and Ming-Ming Cheng},
+  year = {2026},
+  eprint = {2612.10535},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.CV},
+  url = {https://arxiv.org/abs/2612.10535}
+}
+```
+
 ## Acknowledgements
 
 PGSeg adapts FLUX conditioning code from [OminiControl](https://github.com/Yuanshi9815/OminiControl)
